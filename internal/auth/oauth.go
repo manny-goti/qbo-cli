@@ -59,7 +59,7 @@ func DefaultRedirectURI() string {
 	return fmt.Sprintf("http://localhost:%d/callback", DefaultCallbackPort)
 }
 
-func isLocalRedirect(redirectURL string) bool {
+func IsLocalRedirect(redirectURL string) bool {
 	u, err := url.Parse(redirectURL)
 	if err != nil {
 		return false
@@ -68,22 +68,50 @@ func isLocalRedirect(redirectURL string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
-func LoginInteractive(ctx context.Context, clientID, clientSecret, redirectURL string) (*AuthResult, error) {
+func LoginInteractive(ctx context.Context, clientID, clientSecret, redirectURL string, forceManual bool) (*AuthResult, error) {
 	if redirectURL == "" {
 		redirectURL = DefaultRedirectURI()
 	}
 
-	if isLocalRedirect(redirectURL) {
+	if forceManual {
+		return loginManual(ctx, clientID, clientSecret, redirectURL)
+	}
+
+	if IsLocalRedirect(redirectURL) {
 		return loginLocal(ctx, clientID, clientSecret, redirectURL)
 	}
 	return loginManual(ctx, clientID, clientSecret, redirectURL)
 }
 
+func ParseCallbackURL(callbackURL, expectedState string) (string, string, error) {
+	u, err := url.Parse(callbackURL)
+	if err != nil {
+		return "", "", errfmt.Wrap(errfmt.ExitAuth, "invalid callback URL", err)
+	}
+
+	q := u.Query()
+	if expectedState != "" && q.Get("state") != expectedState {
+		return "", "", errfmt.New(errfmt.ExitAuth, "state mismatch — possible CSRF attack or stale URL")
+	}
+
+	code := q.Get("code")
+	realmID := q.Get("realmId")
+	if code == "" || realmID == "" {
+		return "", "", errfmt.New(errfmt.ExitAuth, "callback URL missing code or realmId parameters")
+	}
+
+	return code, realmID, nil
+}
+
 func loginLocal(ctx context.Context, clientID, clientSecret, redirectURL string) (*AuthResult, error) {
-	addr := fmt.Sprintf("127.0.0.1:%d", DefaultCallbackPort)
+	addr, callbackPath, err := localRedirectConfig(redirectURL)
+	if err != nil {
+		return nil, err
+	}
+
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
-		return nil, errfmt.Wrap(errfmt.ExitError, fmt.Sprintf("cannot listen on port %d — is another qbo login running?", DefaultCallbackPort), err)
+		return nil, errfmt.Wrap(errfmt.ExitError, fmt.Sprintf("cannot listen on %s — is another qbo login running?", addr), err)
 	}
 
 	cfg := OAuthConfig(clientID, clientSecret, redirectURL)
@@ -93,7 +121,7 @@ func loginLocal(ctx context.Context, clientID, clientSecret, redirectURL string)
 	errCh := make(chan error, 1)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(callbackPath, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("state") != state {
 			errCh <- errfmt.New(errfmt.ExitAuth, "state mismatch")
 			http.Error(w, "state mismatch", http.StatusBadRequest)
@@ -155,20 +183,9 @@ func loginManual(ctx context.Context, clientID, clientSecret, redirectURL string
 		return nil, errfmt.New(errfmt.ExitAuth, "empty callback URL")
 	}
 
-	u, err := url.Parse(callbackURL)
+	code, realmID, err := ParseCallbackURL(callbackURL, state)
 	if err != nil {
-		return nil, errfmt.Wrap(errfmt.ExitAuth, "invalid callback URL", err)
-	}
-
-	q := u.Query()
-	if q.Get("state") != state {
-		return nil, errfmt.New(errfmt.ExitAuth, "state mismatch — possible CSRF attack or stale URL")
-	}
-
-	code := q.Get("code")
-	realmID := q.Get("realmId")
-	if code == "" || realmID == "" {
-		return nil, errfmt.New(errfmt.ExitAuth, "callback URL missing code or realmId parameters")
+		return nil, err
 	}
 
 	token, err := cfg.Exchange(ctx, code)
@@ -177,6 +194,39 @@ func loginManual(ctx context.Context, clientID, clientSecret, redirectURL string
 	}
 
 	return &AuthResult{Token: token, RealmID: realmID}, nil
+}
+
+func localRedirectConfig(redirectURL string) (string, string, error) {
+	if redirectURL == "" {
+		redirectURL = DefaultRedirectURI()
+	}
+
+	u, err := url.Parse(redirectURL)
+	if err != nil {
+		return "", "", errfmt.Wrap(errfmt.ExitAuth, "invalid redirect URI", err)
+	}
+
+	host := u.Hostname()
+	switch host {
+	case "", "localhost":
+		host = "127.0.0.1"
+	}
+
+	port := u.Port()
+	if port == "" {
+		if strings.EqualFold(u.Scheme, "https") {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+
+	path := u.Path
+	if path == "" {
+		path = "/"
+	}
+
+	return net.JoinHostPort(host, port), path, nil
 }
 
 func openBrowser(url string) {

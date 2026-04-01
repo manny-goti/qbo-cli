@@ -36,11 +36,11 @@ See [Intuit's OAuth 2.0 guide](https://developer.intuit.com/app/developer/qbo/do
 
 **Sandbox** allows `http://localhost:8844/callback` — just register it in the Intuit portal and `qbo auth login` handles everything automatically.
 
-**Production** does not allow localhost. Three options:
+**Production** does not allow localhost. Three workable options:
 
 1. **Tunnel/funnel address** — Route a domain (e.g. `https://auth.yourdomain.com`) back to your machine. Register it as the redirect URI. Use `--redirect-uri` or set `QBO_REDIRECT_URI`.
-2. **Login on the same machine** — If the agent runs on a machine with a browser, use a tunnel so localhost callbacks work.
-3. **Non-resolving domain** — Register any domain you own (e.g. `https://yourdomain.com`) as the redirect URI. After authorizing, the browser redirects there with `?code=...&realmId=...&state=...` in the URL. Copy the full URL from the browser and paste it back into `qbo auth login` (or provide it to the agent to exchange manually).
+2. **Manual callback copy** — Register any domain you own (e.g. `https://yourdomain.com`) as the redirect URI. After authorizing, the browser redirects there with `?code=...&realmId=...&state=...` in the URL. Copy the full URL from the browser and paste it back into `qbo auth login --manual` or `qbo auth exchange-code`.
+3. **Direct token import** — If you already have an access token / refresh token pair from a manual OAuth workflow, store them with `qbo auth import`.
 
 ## Setup
 
@@ -51,6 +51,12 @@ export QBO_CLIENT_SECRET=your_client_secret
 # Sandbox — uses localhost callback automatically
 qbo auth login --sandbox
 
+# Sandbox or remote machine — print URL and paste the callback URL manually
+qbo auth login --manual --sandbox
+
+# Fully manual bootstrap — prompt for realm ID and tokens directly
+qbo auth login --manual-tokens
+
 # Production — specify your redirect URI
 qbo auth login --redirect-uri https://yourdomain.com
 
@@ -58,13 +64,33 @@ qbo auth login --redirect-uri https://yourdomain.com
 export QBO_REDIRECT_URI=https://yourdomain.com
 qbo auth login
 
-# Print the URL without opening a browser (useful for agents/remote)
+# Print the URL without opening a browser or callback listener (useful for agents/remote)
 qbo auth login --manual
+
+# Exchange a pasted callback URL or auth code later
+qbo auth exchange-code --callback-url "https://yourdomain.com/?code=...&realmId=..."
+qbo auth exchange-code --code ... --realm-id 1234567890 --redirect-uri https://yourdomain.com
+
+# Import tokens directly
+qbo auth import --realm-id 1234567890 --access-token ... --refresh-token ...
+
+# Or let login prompt for the token fields interactively
+qbo auth login --manual-tokens
+
+# Or paste the raw token JSON response from Intuit/OAuth Playground
+pbpaste | qbo auth import --realm-id 1234567890 --token-json -
 ```
 
-For non-localhost redirect URIs, `qbo auth login` prints the auth URL and prompts you to paste the callback URL after authorizing.
+`qbo auth login --manual` always skips the local listener and prompts for a pasted callback URL. `qbo auth login --manual-tokens`, `qbo auth exchange-code`, and `qbo auth import` are the fallback escape hatches when the browser flow happened elsewhere.
 
 Tokens are stored in the system keychain (macOS Keychain, Windows Credential Manager) with file-based fallback at `~/.config/qbo/tokens/`.
+
+If a headless Linux machine has a broken desktop keyring, force file-backed token storage:
+
+```bash
+export QBO_KEYRING_BACKEND=file
+qbo auth login --manual-tokens
+```
 
 ### Verify
 
@@ -84,6 +110,7 @@ If you get "no company ID", set one: `export QBO_COMPANY_ID=<realm_id>` or `qbo 
 | `no company ID` | `export QBO_COMPANY_ID=<realm>` or `qbo company switch <realm>` |
 | `ApplicationAuthorizationFailed` on production endpoint | Use `--sandbox` or re-authorize the app for a production company |
 | OAuth state mismatch | Restart `qbo auth login` and use the newly generated URL |
+| No public callback server | Use `qbo auth login --manual`, then `qbo auth exchange-code` or `qbo auth import` |
 | Token expired | `qbo auth refresh` or re-run `qbo auth login` |
 
 ## Response Structure

@@ -45,9 +45,11 @@ func fullSchema(version string) map[string]any {
 		"commands": []map[string]any{
 			{
 				"name": "auth",
-				"help": "Authentication (login, logout, status, refresh)",
+				"help": "Authentication (login, exchange-code, import, logout, status, refresh)",
 				"subcommands": []map[string]any{
-					{"name": "login", "help": "Authenticate with QuickBooks Online", "flags": []string{"--manual"}},
+					{"name": "login", "help": "Authenticate with QuickBooks Online", "flags": []string{"--manual", "--manual-tokens", "--redirect-uri"}},
+					{"name": "exchange-code", "help": "Exchange a pasted authorization code or callback URL", "flags": []string{"--callback-url", "--code", "--realm-id", "--redirect-uri", "--state"}},
+					{"name": "import", "help": "Store access and refresh tokens manually", "flags": []string{"--realm-id", "--token-json", "--access-token", "--refresh-token", "--expires-at", "--token-type", "--company-name"}},
 					{"name": "logout", "help": "Remove stored credentials"},
 					{"name": "status", "help": "Show current auth status"},
 					{"name": "refresh", "help": "Force token refresh"},

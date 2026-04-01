@@ -79,7 +79,7 @@ You need an Intuit Developer account to get OAuth credentials.
 
 See [Intuit's OAuth 2.0 guide](https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0) for the full walkthrough.
 
-> **Sandbox vs Production:** Development keys only work with sandbox companies. For production, complete Intuit's app assessment and use `--redirect-uri` (or `QBO_REDIRECT_URI`) with a public URI. You can use a tunnel, or any registered domain — after authorizing, paste the callback URL back into the CLI.
+> **Sandbox vs Production:** Development keys only work with sandbox companies. For production, complete Intuit's app assessment and use `--redirect-uri` (or `QBO_REDIRECT_URI`) with a registered non-localhost URI. You can use a tunnel, or any registered domain that redirects nowhere and just copy the final callback URL back into the CLI.
 
 ## Quick Start
 
@@ -89,6 +89,21 @@ export QBO_CLIENT_SECRET=your_client_secret
 
 # Authenticate (sandbox)
 qbo auth login --sandbox
+
+# Authenticate on a remote box or without a local callback listener
+qbo auth login --manual --sandbox
+
+# Prompt for tokens directly instead of doing a browser callback flow
+qbo auth login --manual-tokens
+
+# Exchange a pasted callback URL or auth code manually
+qbo auth exchange-code --callback-url "http://localhost:8844/callback?code=...&realmId=..."
+
+# Import tokens directly (useful for OAuth playground/manual production workflows)
+qbo auth import --realm-id 1234567890 --access-token ... --refresh-token ...
+
+# Or paste the raw token JSON from Intuit/OAuth Playground
+pbpaste | qbo auth import --realm-id 1234567890 --token-json -
 
 # Verify
 qbo auth status
@@ -123,7 +138,7 @@ Auto-JSON: when stdout is not a TTY and `QBO_AUTO_JSON=1`, defaults to JSON outp
 
 | Command | Description |
 |---------|-------------|
-| `auth login\|logout\|status\|refresh` | OAuth 2.0 authentication |
+| `auth login\|exchange-code\|import\|logout\|status\|refresh` | OAuth 2.0 authentication |
 | `list\|get\|create\|update\|delete <entity>` | CRUD operations |
 | `query "<sql>"` | Raw QBO query |
 | `report <type>` | Financial reports |
@@ -133,6 +148,39 @@ Auto-JSON: when stdout is not a TTY and `QBO_AUTO_JSON=1`, defaults to JSON outp
 | `schema` | CLI command tree as JSON |
 
 All commands support `--dry-run`, `--no-input`, and `--sandbox`. Run `qbo exit-codes` for the full exit code reference.
+
+## Manual and Remote Auth
+
+Use these flows when the CLI can't receive a browser callback directly.
+
+```bash
+# 1. Print an auth URL without starting a local listener.
+qbo auth login --manual --redirect-uri https://yourdomain.com
+
+# 2. After approving access in the browser, paste either the full callback URL:
+qbo auth exchange-code --callback-url "https://yourdomain.com/?code=...&realmId=..."
+
+# 3. Or paste the code + realm explicitly if you obtained them elsewhere:
+qbo auth exchange-code --code ... --realm-id 1234567890 --redirect-uri https://yourdomain.com
+
+# 4. If you already have tokens, import them directly:
+qbo auth import --realm-id 1234567890 --access-token ... --refresh-token ... --expires-at 55m
+
+# 5. Or let login prompt for token values interactively:
+qbo auth login --manual-tokens
+
+# 6. Or import the raw JSON token response from Intuit/OAuth Playground:
+pbpaste | qbo auth import --realm-id 1234567890 --token-json -
+```
+
+`qbo auth login --manual-tokens` is the simplest fully manual production bootstrap. `qbo auth import` still exists when you want to script the same flow or paste a raw token JSON response.
+
+On headless Linux servers, if the desktop keyring backend is broken or unavailable, force file-backed token storage:
+
+```bash
+export QBO_KEYRING_BACKEND=file
+qbo auth login --manual-tokens
+```
 
 ## Development
 

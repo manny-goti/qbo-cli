@@ -41,13 +41,15 @@ All QBO responses are wrapped. Use `--json` for parsing.
 ### auth
 
 ```bash
-qbo auth login [--manual] [--redirect-uri URI]  # OAuth flow
+qbo auth login [--manual] [--manual-tokens] [--redirect-uri URI]  # OAuth flow
+qbo auth exchange-code [--callback-url URL | --code CODE --realm-id REALM] [--redirect-uri URI]
+qbo auth import --realm-id REALM [--token-json JSON|@FILE|-] [--access-token TOKEN] [--refresh-token TOKEN] [--expires-at 55m]
 qbo auth logout               # Remove stored credentials
 qbo auth status               # Show token status and company
 qbo auth refresh              # Force token refresh
 ```
 
-For sandbox, the default `http://localhost:8844/callback` redirect works automatically. For production, pass `--redirect-uri` (or set `QBO_REDIRECT_URI`) to a registered public URI. Non-localhost URIs use a manual flow: paste the callback URL after authorizing in the browser.
+For sandbox, the default `http://localhost:8844/callback` redirect works automatically. `qbo auth login --manual` always skips the listener and asks you to paste the callback URL instead. `qbo auth login --manual-tokens` skips the browser flow entirely and prompts for the token values directly. For production, pass `--redirect-uri` (or set `QBO_REDIRECT_URI`) to a registered non-localhost URI, then use `exchange-code`, `login --manual-tokens`, or `import` if the browser flow happened somewhere else.
 
 ### list
 
@@ -170,3 +172,4 @@ Account, Bill, BillPayment, Budget, Class, CompanyInfo, CreditMemo, Customer, De
 | `QBO_COMPANY_ID` | Default company realm ID |
 | `QBO_AUTO_JSON` | Set to `1` for auto-JSON when stdout is piped |
 | `QBO_CONFIG_DIR` | Override config directory (default: `~/.config/qbo/`) |
+| `QBO_KEYRING_BACKEND` | Override token storage backend order (for example `file` on headless Linux servers) |
